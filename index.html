@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IVR Dialplan Editor</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --border: #dde1e6; --text: #1d2430; --muted: #6b7380;
+  --accent: #2563eb; --danger: #c62828; --warn: #b26a00; --ok: #1b7f3b;
+  --start: #475569; --play: #2563eb; --menu: #7c3aed; --hangup: #c62828; --deflect: #0f766e;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 14px; color: var(--text); background: var(--bg);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; }
+h3 { margin: 0 0 12px; font-size: 16px; }
+.mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 12.5px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+[hidden] { display: none !important; }
+
+button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+button:hover:not(:disabled) { border-color: #b8bfc8; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--danger); }
+button.icon { padding: 4px 9px; }
+input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: #fff; width: 100%; }
+textarea { resize: vertical; }
+label, .field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; font-size: 13px; }
+.row { display: flex; gap: 8px; align-items: flex-end; }
+.row > * { flex: 1; }
+.row > button.icon { flex: 0 0 auto; }
+
+.alert { padding: 8px 12px; border-radius: 6px; margin: 0; border: 1px solid; }
+.alert.error { background: #fdecea; border-color: #f5c2bd; color: var(--danger); }
+.alert.warn { background: #fff6e5; border-color: #f3d9a4; color: var(--warn); }
+.alert.ok { background: #e8f5ec; border-color: #b7dfc3; color: var(--ok); }
+
+/* top bar */
+.topbar { display: flex; align-items: center; gap: 8px; padding: 0 16px; height: 48px; background: #111827; color: #fff; flex-shrink: 0; }
+.topbar .brand { font-weight: 600; margin-right: 12px; }
+.topbar button { background: #1f2937; border-color: #374151; color: #e5e7eb; padding: 5px 12px; }
+.topbar button:hover:not(:disabled) { border-color: #6b7280; }
+.topbar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.topbar .file { margin-left: 12px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* welcome / read-only pages */
+.page { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
+.welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.welcome .drop { border: 2px dashed var(--border); border-radius: 12px; padding: 40px 60px; background: var(--panel); }
+.welcome .buttons { display: flex; gap: 12px; justify-content: center; margin-top: 12px; }
+.xml { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 8px; overflow: auto; margin: 0; font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre; }
+
+/* editor */
+.editor { flex: 1; display: flex; min-height: 0; }
+.sidebar { width: 260px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.sidebar.right { width: 300px; border-right: 0; border-left: 1px solid var(--border); }
+.palette { display: flex; flex-direction: column; gap: 6px; }
+.palette-item { text-align: left; border-left: 4px solid; }
+.palette-item.t-play { border-left-color: var(--play); }
+.palette-item.t-menu { border-left-color: var(--menu); }
+.palette-item.t-hangup { border-left-color: var(--hangup); }
+.palette-item.t-deflect { border-left-color: var(--deflect); }
+details summary { cursor: pointer; font-weight: 500; font-size: 13px; }
+details .stack { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+
+.canvas-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.tabs { display: flex; gap: 2px; padding: 6px 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
+.tabs button { border-radius: 6px 6px 0 0; border-bottom: 0; background: transparent; }
+.tabs button.on { background: var(--panel); font-weight: 600; }
+.canvas { flex: 1; min-height: 0; position: relative; overflow: hidden; background-color: #fbfbfc; background-image: radial-gradient(#cfd5dd 1px, transparent 1px); background-size: 20px 20px; cursor: grab; user-select: none; }
+.canvas.panning { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.world svg.edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.edge-path { fill: none; stroke: #94a3b8; stroke-width: 2; }
+.edge-path.invalid { stroke: var(--warn); stroke-dasharray: 5 4; }
+.edge-path.sel { stroke: var(--accent); stroke-width: 3; }
+.edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.edge-label { font-size: 12px; font-weight: 600; fill: var(--text); paint-order: stroke; stroke: #fbfbfc; stroke-width: 4px; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; z-index: 5; }
+.zoom button { padding: 4px 10px; }
+.canvas-wrap > .xmlwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.xmlwrap .xml { flex: 1; border-radius: 0; }
+.xmlwrap .copy { position: absolute; right: 16px; top: 10px; }
+
+dialog { border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; min-width: 280px; }
+dialog button { display: block; width: 100%; margin: 6px 0; }
+.soundstate { font-size: 11.5px; margin-left: 2px; }
+.soundstate.ok { color: #15803d; }
+.soundstate.no { color: #b45309; }
+.inspector { display: flex; flex-direction: column; gap: 14px; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.keypad button { padding: 8px 0; font-weight: 600; }
+.keypad button.on { background: var(--menu); border-color: var(--menu); color: #fff; }
+.soundfield.over input { border-color: var(--accent); background: #eef4ff; }
+
+/* nodes */
+.ivr-node { position: absolute; min-width: 180px; max-width: 260px; background: var(--panel); border: 1px solid var(--border); border-top: 4px solid var(--c); border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); font-size: 12.5px; cursor: default; z-index: 1; }
+.ivr-node.t-start { --c: var(--start); }
+.ivr-node.t-play { --c: var(--play); }
+.ivr-node.t-menu { --c: var(--menu); min-width: 220px; }
+.ivr-node.t-hangup { --c: var(--hangup); }
+.ivr-node.t-deflect { --c: var(--deflect); }
+.ivr-node.selected { box-shadow: 0 0 0 2px var(--c); }
+.ivr-node.has-error { border-color: var(--danger); box-shadow: 0 0 0 2px #f5c2bd; }
+.ivr-node.has-warning { border-color: #f3d9a4; }
+.ivr-node-head { display: flex; justify-content: space-between; padding: 6px 10px 2px; font-weight: 600; color: var(--c); }
+.ivr-node-id { color: var(--muted); font-weight: 400; font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.ivr-node-label { padding: 0 10px; font-weight: 500; }
+.ivr-node-body { padding: 4px 10px 10px; word-break: break-all; }
+.ivr-node-issue { padding: 4px 10px; background: #fdecea; color: var(--danger); font-size: 11px; border-radius: 0 0 8px 8px; }
+.menu-handles { display: flex; justify-content: space-around; gap: 2px; margin: 10px -10px -10px; padding-top: 4px; border-top: 1px solid var(--border); }
+.menu-handle { position: relative; flex: 1; text-align: center; padding-bottom: 8px; font-weight: 600; color: var(--menu); }
+.menu-handle.invalid { color: var(--warn); font-weight: 500; font-size: 11px; flex: 1.6; }
+.port { position: absolute; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #94a3b8; border: 2px solid #fff; box-shadow: 0 0 0 1px #94a3b8; z-index: 2; }
+.port.in { top: -10px; }
+.port.out { bottom: -7px; cursor: crosshair; }
+.port.out:hover { background: var(--accent); }
+
+#dropveil { position: fixed; inset: 0; background: rgba(37, 99, 235, .15); border: 4px dashed var(--accent); z-index: 100; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 600; color: var(--accent); pointer-events: none; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">IVR Dialplan Editor</span>
+  <button id="btnNew" type="button">New</button>
+  <button id="btnOpenFolder" type="button" title="Open a bundle folder: dialplans/<id>.xml plus sounds/*.wav">Open…</button>
+  <button id="btnSave" type="button" class="primary" disabled>Save</button>
+  <button id="btnSaveAs" type="button" disabled>Save as…</button>
+  <span id="fileinfo" class="file"></span>
+</header>
+
+<main id="welcome" class="page welcome">
+  <div class="drop">
+    <h3>Open a FreeSWITCH IVR plan</h3>
+    <p class="muted">Choose a bundle folder (<span class="mono">dialplans/</span> and <span class="mono">sounds/</span>). Nothing leaves your computer.</p>
+    <div class="buttons">
+      <button type="button" class="primary" data-act="folder">Open folder…</button>
+      <button type="button" data-act="new">Start a new plan</button>
+    </div>
+  </div>
+  <div id="welcomeStatus"></div>
+</main>
+
+<main id="readonly" class="page" hidden>
+  <h3 id="roTitle"></h3>
+  <div class="alert warn" id="roReason"></div>
+  <p class="muted small">It was probably edited by hand. It is shown read-only so this editor never overwrites changes it doesn't understand. Use New or Open to continue.</p>
+  <pre class="xml" id="roXml"></pre>
+</main>
+
+<div id="editor" class="editor" hidden>
+  <aside class="sidebar" id="left">
+    <label>Plan name <input id="fName" autocomplete="off"></label>
+    <label>Plan id <input id="fId" class="mono" autocomplete="off">
+      <span class="muted small">Used in extension names. File: <span id="fFile" class="mono"></span></span>
+    </label>
+    <label>Phone numbers
+      <textarea id="fNumbers" rows="3" class="mono" placeholder="One per line, e.g. 5551234567"></textarea>
+    </label>
+    <details id="settings">
+      <summary>FreeSWITCH settings</summary>
+      <div class="stack">
+        <label>Context <input id="sContext" class="mono" autocomplete="off"></label>
+        <label>Sounds path <input id="sSounds" class="mono" autocomplete="off"></label>
+        <label>Number prefix pattern <input id="sPrefix" class="mono" autocomplete="off"></label>
+        <span class="muted small">Inferred from the loaded file so saving doesn't change them. Defaults suit the stock IVR Builder layout.</span>
+      </div>
+    </details>
+    <div class="palette">
+      <span class="muted small">Add a step</span>
+      <button type="button" class="palette-item t-play" data-add="play">+ Play</button>
+      <button type="button" class="palette-item t-menu" data-add="menu">+ Menu</button>
+      <button type="button" class="palette-item t-deflect" data-add="deflect">+ Deflect</button>
+      <button type="button" class="palette-item t-hangup" data-add="hangup">+ Hang up</button>
+    </div>
+    <div id="status"></div>
+    <div id="planIssues" style="display:flex;flex-direction:column;gap:6px"></div>
+  </aside>
+
+  <section class="canvas-wrap">
+    <div class="tabs">
+      <button type="button" id="tabFlow" class="on">Flow</button>
+      <button type="button" id="tabXml">View XML</button>
+    </div>
+    <div class="canvas" id="canvas">
+      <div class="world" id="world"><svg class="edges" id="edges"></svg></div>
+      <div class="zoom">
+        <button type="button" id="zOut" title="Zoom out">−</button>
+        <button type="button" id="zIn" title="Zoom in">+</button>
+        <button type="button" id="zFit" title="Fit to view">Fit</button>
+      </div>
+    </div>
+    <div class="xmlwrap" id="xmlwrap" hidden>
+      <button type="button" class="copy small" id="btnCopy">Copy</button>
+      <pre class="xml" id="xmlpre"></pre>
+    </div>
+  </section>
+
+  <aside class="sidebar right" id="right" hidden></aside>
+</div>
+
+<datalist id="soundNames"></datalist>
+<div id="dropveil" hidden></div>
+
+<!-- ============================ CORE: pure logic, no DOM except DOMParser ============================ -->
+<script id="core">
+'use strict';
+const IvrCore = (() => {
+  const START_ID = 'start', NEXT = 'next', INVALID = 'invalid';
+  const ALL_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+  const META_PREFIX = 'ivr-builder:meta';
+  const META_VERSION = 1;
+  const PLAN_VAR = 'ivrb_plan', DIGIT_VAR = 'ivrb_digit', PATH_VAR = 'ivrb_path', ENTRY_TOKEN = 'entry';
+  const DEFAULT_SETTINGS = { context: 'public', soundsPath: '$${sounds_dir}/custom', numberPrefix: '\\+?1?' };
+  const RX = {
+    planId: /^[a-z0-9][a-z0-9-]{0,62}$/,
+    nodeId: /^[A-Za-z0-9]{1,32}$/,
+    phone: /^\+?[0-9]{3,20}$/,
+    sound: /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.wav$/,
+    sip: /^sips?:[^\s"<>]+@[^\s"<>]+$/,
+    cause: /^[A-Z_]{1,64}$/,
+    context: /^[A-Za-z0-9_.-]+$/,
+  };
+
+  class ParseError extends Error {}
+
+  const outputHandles = (n) =>
+    n.type === 'start' || n.type === 'play' ? [NEXT] : n.type === 'menu' ? [...n.digits, INVALID] : [];
+
+  const normalizeNumber = (raw) => raw.replace(/[^0-9]/g, '');
+  const parseNumbers = (text) => text.split(/[\s,;]+/).map(normalizeNumber).filter(Boolean);
+
+  function newNode(id, type, x, y) {
+    const n = { id, type, x, y, label: null, sound: null, prompt: null, digits: [], timeoutMs: 5000, maxTries: 1, invalidSound: null, cause: null, target: null };
+    if (type === 'menu') n.digits = ['1', '2'];
+    if (type === 'hangup') n.cause = 'NORMAL_CLEARING';
+    return n;
+  }
+
+  function defaultFlow(id, name) {
+    return {
+      id, name, numbers: [],
+      nodes: [newNode(START_ID, 'start', 0, 0), newNode('n1', 'hangup', 0, 160)],
+      edges: [{ from: START_ID, fromHandle: NEXT, to: 'n1' }],
+    };
+  }
+
+  const nodeOf = (flow, id) => flow.nodes.find((n) => n.id === id);
+  const edgeFrom = (flow, id, handle) => flow.edges.find((e) => e.from === id && e.fromHandle === handle);
+
+  // .NET Regex.Escape for the characters that can occur in numbers/digits.
+  const regexEscape = (s) => s.replace(/[\\*+?|{[()^$.#]/g, '\\$&');
+  const regexUnescape = (s) => s.replace(/\\(.)/g, '$1');
+
+  // ---------------- writer ----------------
+
+  const xmlEl = (name, attrs = [], children = []) => ({ name, attrs, children });
+  const xmlComment = (text) => ({ comment: text });
+
+  function escAttr(v) {
+    return String(v).replace(/[&<>"\t\n\r]/g, (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\t': '&#x9;', '\n': '&#xA;', '\r': '&#xD;' })[c]);
+  }
+
+  function serialize(node, depth, out) {
+    const pad = '  '.repeat(depth);
+    if (node.comment !== undefined) { out.push(`${pad}<!--${node.comment}-->`); return; }
+    const attrs = node.attrs.map(([k, v]) => ` ${k}="${escAttr(v)}"`).join('');
+    if (node.children.length === 0) { out.push(`${pad}<${node.name}${attrs} />`); return; }
+    out.push(`${pad}<${node.name}${attrs}>`);
+    for (const c of node.children) serialize(c, depth + 1, out);
+    out.push(`${pad}</${node.name}>`);
+  }
+
+  // JSON string escaping as System.Text.Json's default encoder does, so output matches the server's.
+  function jsonString(s) {
+    let o = '"';
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i), ch = s[i];
+      if (ch === '\\') o += '\\\\';
+      else if (ch === '\n') o += '\\n';
+      else if (ch === '\r') o += '\\r';
+      else if (ch === '\t') o += '\\t';
+      else if (ch === '\b') o += '\\b';
+      else if (ch === '\f') o += '\\f';
+      else if (c < 0x20 || c > 0x7e || '"<>&\'+`'.includes(ch)) o += '\\u' + c.toString(16).toUpperCase().padStart(4, '0');
+      else o += ch;
+    }
+    return o + '"';
+  }
+
+  function serializeMeta(flow) {
+    const r1 = (x) => String(Math.round(x * 10) / 10 || 0);
+    const nodes = flow.nodes.map((n) => {
+      let s = `{"x":${r1(n.x)},"y":${r1(n.y)}`;
+      if (n.label && n.label.trim()) s += `,"label":${jsonString(n.label)}`;
+      return `${jsonString(n.id)}:${s}}`;
+    });
+    const json = `{"v":${META_VERSION},"id":${jsonString(flow.id)},"name":${jsonString(flow.name)},"nodes":{${nodes.join(',')}}}`;
+    // "--" is not allowed inside an XML comment; it can only occur inside JSON strings.
+    return json.split('--').join('-\\u002D');
+  }
+
+  const appendPath = (token) => `${PATH_VAR}=\${${PATH_VAR}}>${token}`;
+  const extName = (planId, suffix) => `ivrb_${planId}_${suffix}`;
+
+  function writeXml(flow, settings) {
+    const st = { ...DEFAULT_SETTINGS, ...settings };
+    const act = (app, data) => xmlEl('action', data === undefined ? [['application', app]] : [['application', app], ['data', data]]);
+    const cond = (field, expr, children = []) => xmlEl('condition', [['field', field], ['expression', expr]], children);
+    const guard = () => cond('${' + PLAN_VAR + '}', `^${flow.id}$`);
+    const transfer = (target) => act('transfer', `${extName(flow.id, target)} XML ${st.context}`);
+    const soundPath = (s) => `${st.soundsPath.replace(/\/+$/, '')}/${s || ''}`;
+    const nextOrHangup = (id, handle) => {
+      const e = edgeFrom(flow, id, handle);
+      return e ? transfer(e.to) : act('hangup', 'NORMAL_CLEARING');
+    };
+
+    // entry
+    const entryName = extName(flow.id, 'entry');
+    const entryChildren = [];
+    let entryCond;
+    if (flow.numbers.length === 0) {
+      entryChildren.push(guard());
+      entryCond = cond('destination_number', `^${extName(flow.id, 'disabled')}$`);
+    } else {
+      entryCond = cond('destination_number', `^${st.numberPrefix}(${flow.numbers.map(regexEscape).join('|')})$`);
+    }
+    const startEdge = edgeFrom(flow, START_ID, NEXT);
+    entryCond.children.push(
+      act('set', `${PLAN_VAR}=${flow.id}`),
+      act('set', `${PATH_VAR}=${ENTRY_TOKEN}`),
+      act('answer'),
+      startEdge ? transfer(startEdge.to) : act('hangup', 'NORMAL_CLEARING'));
+    entryChildren.push(entryCond);
+
+    const root = xmlEl('include', [], [
+      xmlComment(' Generated by IVR Builder. Edits made outside the builder may make this plan read-only in the UI. '),
+      xmlComment(`${META_PREFIX} ${serializeMeta(flow)}`),
+      xmlEl('extension', [['name', entryName]], entryChildren),
+    ]);
+
+    const TITLES = { play: 'Play', menu: 'Menu', hangup: 'Hangup', deflect: 'Deflect' };
+    for (const node of flow.nodes.filter((n) => n.type !== 'start')) {
+      const name = extName(flow.id, node.id);
+      const c = cond('destination_number', `^${name}$`);
+      c.children.push(act('set', appendPath(node.id)));
+      switch (node.type) {
+        case 'play':
+          c.children.push(act('playback', soundPath(node.sound)), nextOrHangup(node.id, NEXT));
+          break;
+        case 'menu': {
+          const regex = '^(' + node.digits.map(regexEscape).join('|') + ')$';
+          const invalid = node.invalidSound ? soundPath(node.invalidSound) : 'silence_stream://250';
+          const failTarget = `${extName(flow.id, node.id + '_' + INVALID)} XML ${st.context}`;
+          c.children.push(
+            act('play_and_get_digits', ['1', '1', node.maxTries, node.timeoutMs, 'none', soundPath(node.prompt), invalid, DIGIT_VAR, regex, node.timeoutMs, failTarget].join(' ')),
+            act('transfer', `${name}_\${${DIGIT_VAR}} XML ${st.context}`));
+          break;
+        }
+        case 'hangup':
+          c.children.push(act('hangup', node.cause || 'NORMAL_CLEARING'));
+          break;
+        case 'deflect':
+          c.children.push(act('deflect', node.target || ''));
+          break;
+      }
+      root.children.push(xmlEl('extension', [['name', name]], [xmlComment(` ${TITLES[node.type]} `), guard(), c]));
+
+      if (node.type === 'menu') {
+        for (const handle of outputHandles(node)) {
+          const edge = edgeFrom(flow, node.id, handle);
+          if (!edge) continue;
+          const bname = extName(flow.id, `${node.id}_${handle}`);
+          root.children.push(xmlEl('extension', [['name', bname]], [
+            guard(),
+            cond('destination_number', `^${regexEscape(bname)}$`, [act('set', appendPath(`${node.id}:${handle}`)), transfer(edge.to)]),
+          ]));
+        }
+      }
+    }
+    const out = [];
+    serialize(root, 0, out);
+    return out.join('\n') + '\n';
+  }
+
+  // ---------------- parser ----------------
+
+  const kids = (el) => Array.from(el.childNodes).filter((n) => n.nodeType === 1);
+  const tag = (el) => el.localName || el.nodeName;
+  const attr = (el, n) => el.getAttribute(n) ?? '';
+
+  function parseXml(text) {
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(text, 'application/xml');
+    } catch (ex) {
+      throw new ParseError(`Not well-formed XML: ${ex.message}`);
+    }
+    const perr = doc.getElementsByTagName('parsererror')[0];
+    if (perr) {
+      const lines = perr.textContent.split('\n').map((l) => l.trim()).filter(Boolean);
+      throw new ParseError(`Not well-formed XML: ${lines.find((l) => /^error on line/i.test(l)) || lines[0] || 'parse error'}`);
+    }
+    const root = doc.documentElement;
+    if (!root) throw new ParseError('Empty document.');
+    if (tag(root) !== 'include') throw new ParseError('Root element must be <include>.');
+
+    const meta = readMeta(root);
+    if (typeof meta.id !== 'string' || !meta.id) throw new ParseError('Meta comment has no plan id.');
+    if ((meta.v || 0) > META_VERSION) throw new ParseError(`File was written by a newer IVR Builder (meta v${meta.v}).`);
+    const id = meta.id;
+    const prefix = `ivrb_${id}_`;
+    const inferred = { context: null, soundsPath: null, numberPrefix: null };
+    const flow = { id, name: String(meta.name ?? ''), numbers: [], nodes: [], edges: [] };
+
+    const extensions = kids(root);
+    for (const el of extensions) {
+      if (tag(el) !== 'extension') throw new ParseError(`Unexpected element <${tag(el)}>.`);
+      const n = attr(el, 'name');
+      if (!n.startsWith(prefix)) throw new ParseError(`Extension '${n}' is not part of plan '${id}'.`);
+    }
+    const byName = new Map(extensions.map((e) => [attr(e, 'name'), e]));
+    if (byName.size !== extensions.length) throw new ParseError('Duplicate extension names.');
+
+    const entry = byName.get(prefix + 'entry');
+    if (!entry) throw new ParseError('Missing entry extension.');
+    const { cond: entryCond, actions: entryActions } = mainCondition(entry);
+    const expr = attr(entryCond, 'expression');
+    if (expr === `^${prefix}disabled$`) {
+      flow.numbers = [];
+    } else {
+      const m = /^\^(.*?)\(([^()]*)\)\$$/.exec(expr);
+      if (!m) throw new ParseError(`Unrecognized number expression '${expr}'.`);
+      inferred.numberPrefix = m[1];
+      flow.numbers = m[2].split('|').map(regexUnescape);
+    }
+    if (entryActions.length > 0 && attr(entryActions[0], 'data') !== `${PLAN_VAR}=${id}`)
+      throw new ParseError('Entry extension does not set the plan variable.');
+    stripPathAction(entryActions, 1, `${PATH_VAR}=${ENTRY_TOKEN}`, 'entry');
+    expectApps(entryActions, 'entry', 'set', 'answer', null);
+
+    flow.nodes.push(newNode(START_ID, 'start', 0, 0));
+    addEdgeFromAction(flow, prefix, inferred, START_ID, NEXT, entryActions[2]);
+
+    const entries = [...byName.entries()];
+    const nodeExts = entries.filter(([k]) => k !== prefix + 'entry' && !k.slice(prefix.length).includes('_'));
+    const branchExts = entries.filter(([k]) => k.slice(prefix.length).includes('_'));
+
+    for (const [name, ext] of nodeExts) {
+      const nodeId = name.slice(prefix.length);
+      if (!RX.nodeId.test(nodeId) || nodeId === START_ID) throw new ParseError(`Invalid node id '${nodeId}'.`);
+      flow.nodes.push(parseNode(flow, prefix, inferred, nodeId, ext));
+    }
+    for (const [name, ext] of branchExts) {
+      const rest = name.slice(prefix.length);
+      const sep = rest.indexOf('_');
+      const nodeId = rest.slice(0, sep), handle = rest.slice(sep + 1);
+      const menu = nodeOf(flow, nodeId);
+      if (!menu || menu.type !== 'menu') throw new ParseError(`Branch '${name}' does not belong to a menu.`);
+      if (handle !== INVALID && !menu.digits.includes(handle)) throw new ParseError(`Branch '${name}' is for a digit the menu does not accept.`);
+      const { actions } = mainCondition(ext);
+      stripPathAction(actions, 0, appendPath(`${nodeId}:${handle}`), name);
+      expectApps(actions, name, 'transfer');
+      addEdgeFromAction(flow, prefix, inferred, nodeId, handle, actions[0]);
+    }
+    for (const e of flow.edges) if (!nodeOf(flow, e.to)) throw new ParseError(`Transfer to unknown node '${e.to}'.`);
+
+    const nodesMeta = meta.nodes && typeof meta.nodes === 'object' ? meta.nodes : {};
+    for (const node of flow.nodes) {
+      const nm = Object.prototype.hasOwnProperty.call(nodesMeta, node.id) ? nodesMeta[node.id] : null;
+      if (nm) { node.x = Number(nm.x) || 0; node.y = Number(nm.y) || 0; node.label = nm.label ?? null; }
+    }
+    const settings = { ...DEFAULT_SETTINGS };
+    for (const k of Object.keys(inferred)) if (inferred[k] !== null) settings[k] = inferred[k];
+    return { flow, settings };
+  }
+
+  function parseNode(flow, prefix, inferred, nodeId, ext) {
+    const name = prefix + nodeId;
+    const { actions } = mainCondition(ext);
+    stripPathAction(actions, 0, appendPath(nodeId), name);
+    if (actions.length === 0) throw new ParseError(`Extension '${name}' has no actions.`);
+    const app = attr(actions[0], 'application');
+    const data = attr(actions[0], 'data');
+    const node = newNode(nodeId, 'play', 0, 0);
+    node.digits = [];
+    switch (app) {
+      case 'playback':
+        expectApps(actions, name, 'playback', null);
+        node.type = 'play';
+        node.sound = soundFromPath(data, inferred);
+        addEdgeFromAction(flow, prefix, inferred, nodeId, NEXT, actions[1]);
+        return node;
+      case 'play_and_get_digits': {
+        expectApps(actions, name, 'play_and_get_digits', 'transfer');
+        // min max tries timeout terminators file invalid_file var regexp digit_timeout failure...
+        const all = data.split(' ');
+        if (all.length < 11) throw new ParseError(`Menu '${name}' has unexpected play_and_get_digits arguments.`);
+        const parts = [...all.slice(0, 10), all.slice(10).join(' ')];
+        const dm = /^\^\((.*)\)\$$/.exec(parts[8]);
+        if (!dm) throw new ParseError(`Menu '${name}' has an unrecognized digit pattern.`);
+        const digits = dm[1].split('|').map(regexUnescape);
+        if (digits.some((d) => !ALL_DIGITS.includes(d))) throw new ParseError(`Menu '${name}' accepts unsupported input.`);
+        node.type = 'menu';
+        node.maxTries = parseIntStrict(parts[2], name);
+        node.timeoutMs = parseIntStrict(parts[3], name);
+        node.prompt = soundFromPath(parts[5], inferred);
+        node.invalidSound = parts[6].startsWith('silence_stream://') ? null : soundFromPath(parts[6], inferred);
+        node.digits = ALL_DIGITS.filter((d) => digits.includes(d));
+        return node;
+      }
+      case 'hangup':
+        expectApps(actions, name, 'hangup');
+        node.type = 'hangup';
+        node.cause = data.length === 0 ? null : data;
+        return node;
+      case 'deflect':
+        expectApps(actions, name, 'deflect');
+        node.type = 'deflect';
+        node.target = data;
+        return node;
+      default:
+        throw new ParseError(`Extension '${name}' uses unsupported application '${app}'.`);
+    }
+  }
+
+  function mainCondition(ext) {
+    const name = attr(ext, 'name');
+    const conds = kids(ext);
+    if (conds.some((c) => tag(c) !== 'condition')) throw new ParseError(`Extension '${name}' contains unexpected elements.`);
+    const withActions = conds.filter((c) => kids(c).length > 0);
+    if (withActions.length !== 1 || withActions[0] !== conds[conds.length - 1])
+      throw new ParseError(`Extension '${name}' has an unexpected condition layout.`);
+    const actions = kids(withActions[0]);
+    if (actions.some((a) => tag(a) !== 'action'))
+      throw new ParseError(`Extension '${name}' contains non-action elements (anti-actions are not supported).`);
+    return { cond: withActions[0], actions };
+  }
+
+  function stripPathAction(actions, index, expected, ext) {
+    if (actions.length <= index || attr(actions[index], 'application') !== 'set') return;
+    const data = attr(actions[index], 'data');
+    if (!data.startsWith(PATH_VAR + '=')) return;
+    if (data !== expected) throw new ParseError(`Extension '${ext}' has an unexpected call-tracking action.`);
+    actions.splice(index, 1);
+  }
+
+  function expectApps(actions, ext, ...apps) {
+    if (actions.length !== apps.length) throw new ParseError(`Extension '${ext}' has ${actions.length} actions, expected ${apps.length}.`);
+    apps.forEach((want, i) => {
+      const app = attr(actions[i], 'application');
+      const ok = want === null ? app === 'transfer' || app === 'hangup' : app === want;
+      if (!ok) throw new ParseError(`Extension '${ext}' action ${i + 1} is '${app}', expected '${want ?? 'transfer'}'.`);
+    });
+  }
+
+  function addEdgeFromAction(flow, prefix, inferred, from, handle, action) {
+    if (attr(action, 'application') === 'hangup') return; // unconnected output
+    const parts = attr(action, 'data').split(' ');
+    const target = parts[0];
+    if (!target.startsWith(prefix)) throw new ParseError(`Transfer target '${target}' is outside this plan.`);
+    if (parts[1] === 'XML' && parts[2] && inferred.context === null) inferred.context = parts[2];
+    flow.edges.push({ from, fromHandle: handle, to: target.slice(prefix.length) });
+  }
+
+  function soundFromPath(path, inferred) {
+    const slash = path.lastIndexOf('/');
+    if (slash >= 0 && inferred.soundsPath === null) inferred.soundsPath = path.slice(0, slash);
+    return slash >= 0 ? path.slice(slash + 1) : path;
+  }
+
+  function parseIntStrict(s, ext) {
+    if (!/^-?\d+$/.test(s)) throw new ParseError(`Extension '${ext}' has a non-numeric value '${s}'.`);
+    return parseInt(s, 10);
+  }
+
+  function readMeta(root) {
+    const comment = Array.from(root.childNodes)
+      .filter((n) => n.nodeType === 8)
+      .map((c) => c.nodeValue.trim())
+      .find((v) => v.startsWith(META_PREFIX));
+    if (comment === undefined) throw new ParseError('Not an IVR Builder file (no ivr-builder:meta comment).');
+    try {
+      const meta = JSON.parse(comment.slice(META_PREFIX.length).trim());
+      if (!meta || typeof meta !== 'object') throw new Error('not an object');
+      return meta;
+    } catch (ex) {
+      throw new ParseError(`Invalid meta comment: ${ex.message}`);
+    }
+  }
+
+  // ---------------- validator ----------------
+
+  function validate(flow, settings) {
+    const issues = [];
+    const error = (message, nodeId = null) => issues.push({ severity: 'error', message, nodeId });
+    const warn = (message, nodeId = null) => issues.push({ severity: 'warning', message, nodeId });
+    const st = { ...DEFAULT_SETTINGS, ...settings };
+
+    if (!RX.planId.test(flow.id)) error('Plan id must be lowercase letters, digits and dashes (max 63 characters).');
+    if (!flow.name.trim()) error('Plan name is required.');
+
+    if (!RX.context.test(st.context)) error('Settings: context may only contain letters, digits, dots, dashes and underscores.');
+    if (!st.soundsPath.trim() || /\s/.test(st.soundsPath)) error('Settings: sounds path is required and cannot contain spaces.');
+    try { new RegExp(st.numberPrefix); } catch { error('Settings: number prefix pattern is not a valid regular expression.'); }
+    if (/["<>]/.test(st.numberPrefix)) error('Settings: number prefix pattern cannot contain quotes or angle brackets.');
+
+    if (flow.numbers.length === 0) warn('No phone numbers: this plan will not receive calls.');
+    for (const number of flow.numbers) if (!RX.phone.test(number)) error(`'${number}' is not a valid phone number.`);
+    if (new Set(flow.numbers).size !== flow.numbers.length) error('A phone number is listed more than once.');
+
+    const ids = new Set();
+    for (const node of flow.nodes) {
+      if (ids.has(node.id)) error(`Duplicate node id '${node.id}'.`, node.id);
+      ids.add(node.id);
+      if (node.type !== 'start' && (!RX.nodeId.test(node.id) || node.id === START_ID)) error(`Invalid node id '${node.id}'.`, node.id);
+    }
+    const starts = flow.nodes.filter((n) => n.type === 'start');
+    if (starts.length !== 1 || starts[0].id !== START_ID) error("The flow must have exactly one Start node with id 'start'.");
+
+    for (const node of flow.nodes) {
+      const checkSound = (sound, what, required) => {
+        if (!sound) { if (required) error(`Choose a ${what}.`, node.id); }
+        else if (!RX.sound.test(sound)) error(`Invalid sound name '${sound}': use letters, digits, . _ - and end with .wav (no spaces).`, node.id);
+      };
+      switch (node.type) {
+        case 'play': checkSound(node.sound, 'sound to play', true); break;
+        case 'menu':
+          checkSound(node.prompt, 'menu prompt', true);
+          checkSound(node.invalidSound, 'invalid-input sound', false);
+          if (node.digits.length === 0) error('A menu needs at least one digit option.', node.id);
+          if (node.digits.some((d) => !ALL_DIGITS.includes(d)) || new Set(node.digits).size !== node.digits.length)
+            error('Menu digits must be unique keypad keys (0-9, *, #).', node.id);
+          if (!(node.timeoutMs >= 1000 && node.timeoutMs <= 60000)) error('Menu timeout must be between 1 and 60 seconds.', node.id);
+          if (!(node.maxTries >= 1 && node.maxTries <= 10)) error('Menu tries must be between 1 and 10.', node.id);
+          break;
+        case 'hangup':
+          if (node.cause && !RX.cause.test(node.cause)) error('Hangup cause must be a FreeSWITCH cause name such as NORMAL_CLEARING.', node.id);
+          break;
+        case 'deflect':
+          if (!node.target || !node.target.trim() || !RX.sip.test(node.target)) error('Deflect target must be a SIP URI like sip:user@host.', node.id);
+          break;
+      }
+    }
+
+    const seen = new Set();
+    for (const edge of flow.edges) {
+      const from = nodeOf(flow, edge.from), to = nodeOf(flow, edge.to);
+      if (!from || !to) { error(`Connection ${edge.from} → ${edge.to} refers to a missing node.`); continue; }
+      if (to.type === 'start') error('Nothing can connect into Start.', from.id);
+      if (!outputHandles(from).includes(edge.fromHandle)) error(`'${edge.fromHandle}' is not an output of this node.`, from.id);
+      const key = edge.from + '\u0000' + edge.fromHandle;
+      if (seen.has(key)) error(`Output '${edge.fromHandle}' is connected more than once.`, from.id);
+      seen.add(key);
+    }
+    for (const node of flow.nodes) {
+      for (const handle of outputHandles(node)) {
+        if (edgeFrom(flow, node.id, handle)) continue;
+        error(handle === NEXT ? 'Connect this node to the next step.' : handle === INVALID ? 'Connect the Invalid/Timeout branch.' : `Connect option ${handle}.`, node.id);
+      }
+    }
+
+    const reachable = new Set();
+    const queue = [START_ID];
+    while (queue.length) {
+      const id = queue.shift();
+      if (reachable.has(id)) continue;
+      reachable.add(id);
+      for (const e of flow.edges) if (e.from === id) queue.push(e.to);
+    }
+    for (const node of flow.nodes) if (!reachable.has(node.id)) warn("This node can't be reached from Start.", node.id);
+    return issues;
+  }
+
+  return { START_ID, NEXT, INVALID, ALL_DIGITS, DEFAULT_SETTINGS, ParseError, outputHandles, parseNumbers, newNode, defaultFlow, nodeOf, edgeFrom, writeXml, parseXml, validate };
+})();
+</script>
+
+<!-- ============================ UI ============================ -->
+<script id="ui">
+'use strict';
+(() => {
+  const { START_ID, NEXT, INVALID, ALL_DIGITS, DEFAULT_SETTINGS, ParseError, outputHandles, parseNumbers, newNode, defaultFlow, nodeOf, writeXml, parseXml, validate } = IvrCore;
+  const $ = (id) => document.getElementById(id);
+  const TITLES = { start: 'Incoming call', play: 'Play', menu: 'Menu', hangup: 'Hang up', deflect: 'Deflect (REFER)' };
+  const HANGUP_CAUSES = ['NORMAL_CLEARING', 'USER_BUSY', 'NO_ANSWER', 'CALL_REJECTED', 'UNALLOCATED_NUMBER', 'NORMAL_TEMPORARY_FAILURE'];
+
+  const S = {
+    flow: null, settings: { ...DEFAULT_SETTINGS }, handle: null, fileName: null, dirty: false,
+    dirHandle: null,         // bundle root folder (dialplans/ + sounds/)
+    sounds: new Map(),       // sound name -> File (bytes held in memory)
+    sel: null,               // {kind:'node', id} | {kind:'edge', key}
+    view: { x: 60, y: 40, k: 1 },
+    showIssues: false, issues: [], idAuto: false, tab: 'flow',
+  };
+
+  // ---------- helpers ----------
+  function h(tag, props = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'className') el.className = v;
+      else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'hidden' || k === 'textContent') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return el;
+  }
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63).replace(/-+$/, '');
+  const hasFsa = () => typeof window.showDirectoryPicker === 'function';
+  const NEED_CHROME = 'This needs the File System Access API: use Chrome or Edge.';
+
+  // Same rule as SoundService.SanitizeName in the API.
+  function sanitizeSoundName(fileName) {
+    const base = fileName.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '');
+    let c = base.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[-._]+|[-._]+$/g, '').replace(/-{2,}/g, '-');
+    if (!c) c = 'sound';
+    return c.slice(0, 100) + '.wav';
+  }
+
+  // Keeps the audio in memory (a copy, so later saves never re-read a file we overwrote).
+  async function attachSound(file) {
+    if (!/\.wav$/i.test(file.name)) { setStatus('error', `'${file.name}' is not a .wav file.`); return null; }
+    const name = sanitizeSoundName(file.name);
+    S.sounds.set(name, new File([await file.arrayBuffer()], name, { type: 'audio/wav' }));
+    return name;
+  }
+
+  function referencedSounds() {
+    const names = new Set();
+    if (S.flow) for (const n of S.flow.nodes) for (const s of [n.sound, n.prompt, n.invalidSound]) if (s) names.add(s);
+    return [...names].sort();
+  }
+
+  async function writeFile(root, parts, data) {
+    let dir = root;
+    for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
+    const fh = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+    const w = await fh.createWritable();
+    await w.write(data);
+    await w.close();
+  }
+
+  function setStatus(kind, text) {
+    const s = $('status');
+    s.replaceChildren();
+    if (text) s.append(h('div', { className: `alert ${kind} small` }, text));
+    if (!S.flow) { const w = $('welcomeStatus'); w.replaceChildren(); if (text) w.append(h('div', { className: `alert ${kind}` }, text)); }
+  }
+
+  function updateChrome() {
+    const name = S.fileName || (S.flow ? 'unsaved new plan' : '');
+    $('fileinfo').textContent = S.flow ? `${name}${S.dirty ? ' •' : ''}` : '';
+    $('btnSave').disabled = $('btnSaveAs').disabled = !S.flow;
+    $('btnSave').textContent = S.dirty ? 'Save *' : 'Save';
+    $('fFile').textContent = S.flow ? `${S.flow.id}.xml` : '';
+    document.title = `${S.flow ? (S.dirty ? '* ' : '') + (S.fileName || S.flow.name || 'New plan') + ' – ' : ''}IVR Dialplan Editor`;
+  }
+
+  const confirmDiscard = () => !S.dirty || confirm('You have unsaved changes. Discard them?');
+
+  window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---------- screens ----------
+  function show(which) {
+    $('welcome').hidden = which !== 'welcome';
+    $('readonly').hidden = which !== 'readonly';
+    $('editor').hidden = which !== 'editor';
+  }
+
+  function loadFlow(flow, settings, { handle = null, fileName = null, idAuto = false, dirHandle = null } = {}) {
+    S.flow = flow; S.settings = settings; S.handle = handle; S.fileName = fileName; S.dirty = false;
+    S.dirHandle = dirHandle; S.sounds = new Map();
+    S.idAuto = idAuto; S.sel = null; S.showIssues = false; S.issues = []; S.tab = 'flow';
+    $('fName').value = flow.name; $('fId').value = flow.id; $('fNumbers').value = flow.numbers.join('\n');
+    $('sContext').value = settings.context; $('sSounds').value = settings.soundsPath; $('sPrefix').value = settings.numberPrefix;
+    setStatus('', '');
+    show('editor');
+    setTab('flow');
+    renderAll();
+    renderInspector();
+    revalidate();
+    fitView();
+    updateChrome();
+  }
+
+  function showReadOnly(text, reason, fileName) {
+    S.flow = null; S.handle = null; S.fileName = fileName; S.dirty = false;
+    S.dirHandle = null; S.sounds = new Map();
+    $('roTitle').textContent = fileName || 'File';
+    $('roReason').textContent = `This file can't be edited visually: ${reason}`;
+    $('roXml').textContent = text;
+    show('readonly');
+    updateChrome();
+  }
+
+  function newPlan() {
+    if (!confirmDiscard()) return;
+    const f = defaultFlow('new-plan', 'New plan');
+    loadFlow(f, { ...DEFAULT_SETTINGS }, { idAuto: true });
+    S.dirty = true;
+    updateChrome();
+  }
+
+  function loadText(text, handle, fileName, extra = {}) {
+    try {
+      const { flow, settings } = parseXml(text);
+      loadFlow(flow, settings, { handle, fileName, ...extra });
+    } catch (ex) {
+      showReadOnly(text, ex instanceof ParseError ? ex.message : `Unexpected error: ${ex.message}`, fileName);
+    }
+  }
+
+  // ---------- file I/O ----------
+  function choosePlan(handles) {
+    return new Promise((resolve) => {
+      const dlg = h('dialog');
+      const done = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      dlg.append(h('h3', {}, 'This folder has several plans. Open which?'),
+        ...handles.map((hd) => h('button', { type: 'button', onclick: () => done(hd) }, hd.name)),
+        h('button', { type: 'button', onclick: () => done(null) }, 'Cancel'));
+      dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+      document.body.append(dlg);
+      dlg.showModal();
+    });
+  }
+
+  async function openFolder() {
+    if (!hasFsa()) { setStatus('error', NEED_CHROME); return; }
+    if (!confirmDiscard()) return;
+    try {
+      const root = await window.showDirectoryPicker({ mode: 'readwrite' });
+      let planDir = root;
+      try { planDir = await root.getDirectoryHandle('dialplans'); } catch (ex) { if (ex.name !== 'NotFoundError') throw ex; }
+      const plans = [];
+      for await (const [name, entry] of planDir.entries()) if (entry.kind === 'file' && /\.xml$/i.test(name)) plans.push(entry);
+      plans.sort((a, b) => a.name.localeCompare(b.name));
+      if (!plans.length) { setStatus('error', 'No .xml dialplan found in that folder (looked in dialplans/ and the folder itself).'); return; }
+      const pick = plans.length === 1 ? plans[0] : await choosePlan(plans);
+      if (!pick) return;
+      const file = await pick.getFile();
+      loadText(await file.text(), null, file.name, { dirHandle: root });
+      if (!S.flow) return;
+      let soundDir = null;
+      try { soundDir = await root.getDirectoryHandle('sounds'); } catch (ex) { if (ex.name !== 'NotFoundError') throw ex; }
+      const missing = [];
+      for (const name of referencedSounds()) {
+        try {
+          if (!soundDir) throw Object.assign(new Error(), { name: 'NotFoundError' });
+          const f = await (await soundDir.getFileHandle(name)).getFile();
+          S.sounds.set(name, new File([await f.arrayBuffer()], name, { type: 'audio/wav' }));
+        } catch (ex) {
+          if (ex.name !== 'NotFoundError') throw ex;
+          missing.push(name);
+        }
+      }
+      renderInspector();
+      setStatus(missing.length ? 'warn' : 'ok',
+        `Opened ${file.name}${missing.length ? `; ${missing.length} sound(s) not found in sounds/: ${missing.join(', ')}` : ` with ${S.sounds.size} sound(s)`}.`);
+    } catch (ex) {
+      if (ex.name !== 'AbortError') setStatus('error', `Could not open the folder: ${ex.message}`);
+    }
+  }
+
+  async function save(forceAs) {
+    if (!S.flow) return;
+    S.showIssues = true;
+    revalidate();
+    renderInspector();
+    const errors = S.issues.filter((i) => i.severity === 'error');
+    if (errors.length) { setStatus('error', `Not saved: ${errors.length} problem(s) to fix (marked in red).`); return; }
+    if (!hasFsa()) { setStatus('error', NEED_CHROME); return; }
+    const xml = writeXml(S.flow, S.settings);
+    try {
+      let dir = S.dirHandle;
+      if (!dir || forceAs) dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+      S.fileName = `${S.flow.id}.xml`;
+      await writeFile(dir, ['dialplans', S.fileName], xml);
+      const missing = [];
+      let written = 0;
+      for (const name of referencedSounds()) {
+        const f = S.sounds.get(name);
+        if (!f) { missing.push(name); continue; }
+        await writeFile(dir, ['sounds', name], f);
+        written++;
+      }
+      S.dirHandle = dir;
+      S.dirty = false;
+      const warns = S.issues.filter((i) => i.severity === 'warning').length;
+      const notes = [];
+      if (warns) notes.push(`${warns} warning(s)`);
+      if (missing.length) notes.push(`${missing.length} sound(s) not bundled, no file attached: ${missing.join(', ')}`);
+      setStatus(notes.length ? 'warn' : 'ok', `Saved dialplans/${S.fileName} and ${written} sound(s) to ${dir.name}/${notes.length ? `; ${notes.join('; ')}` : ''}.`);
+      renderInspector();
+    } catch (ex) {
+      if (ex.name === 'AbortError') return;
+      setStatus('error', `Could not save: ${ex.message}`);
+    }
+    updateChrome();
+  }
+
+  let dragDepth = 0;
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+
+  // ---------- validation ----------
+  function revalidate() {
+    if (!S.flow) return;
+    S.issues = validate(S.flow, S.settings);
+    const box = $('planIssues');
+    box.replaceChildren();
+    if (S.showIssues)
+      for (const i of S.issues.filter((i) => !i.nodeId))
+        box.append(h('div', { className: `alert ${i.severity === 'error' ? 'error' : 'warn'} small` }, i.message));
+    refreshNodeIssues();
+  }
+
+  function touch() {
+    S.dirty = true;
+    revalidate();
+    updateChrome();
+    if (S.tab === 'xml') renderXml();
+  }
+
+  // ---------- sidebar bindings ----------
+  $('fName').addEventListener('input', (e) => {
+    S.flow.name = e.target.value;
+    if (S.idAuto) { S.flow.id = slug(e.target.value) || 'plan'; $('fId').value = S.flow.id; }
+    touch();
+  });
+  $('fId').addEventListener('input', (e) => { S.flow.id = e.target.value.trim(); S.idAuto = false; touch(); });
+  $('fNumbers').addEventListener('input', (e) => { S.flow.numbers = parseNumbers(e.target.value); touch(); });
+  for (const [id, key] of [['sContext', 'context'], ['sSounds', 'soundsPath'], ['sPrefix', 'numberPrefix']])
+    $(id).addEventListener('input', (e) => { S.settings[key] = e.target.value.trim(); touch(); });
+
+  $('btnNew').addEventListener('click', newPlan);
+  $('btnOpenFolder').addEventListener('click', openFolder);
+  $('btnSave').addEventListener('click', () => save(false));
+  $('btnSaveAs').addEventListener('click', () => save(true));
+  $('welcome').addEventListener('click', (e) => {
+    const act = e.target.dataset && e.target.dataset.act;
+    if (act === 'folder') openFolder(); else if (act === 'new') newPlan();
+  });
+  document.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => addNode(b.dataset.add)));
+
+  function setTab(tab) {
+    S.tab = tab;
+    $('tabFlow').classList.toggle('on', tab === 'flow');
+    $('tabXml').classList.toggle('on', tab === 'xml');
+    $('canvas').hidden = tab !== 'flow';
+    $('xmlwrap').hidden = tab !== 'xml';
+    if (tab === 'xml') renderXml(); else drawEdges();
+  }
+  $('tabFlow').addEventListener('click', () => setTab('flow'));
+  $('tabXml').addEventListener('click', () => setTab('xml'));
+  function renderXml() { $('xmlpre').textContent = writeXml(S.flow, S.settings); }
+  $('btnCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(writeXml(S.flow, S.settings)); setStatus('ok', 'XML copied to the clipboard.'); }
+    catch { setStatus('error', 'Could not copy; select the text and copy it manually.'); }
+  });
+
+  // ---------- canvas: nodes ----------
+  const world = $('world'), canvas = $('canvas'), svg = $('edges');
+  const SVGNS = 'http://www.w3.org/2000/svg';
+
+  function applyView() {
+    const { x, y, k } = S.view;
+    world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    canvas.style.backgroundPosition = `${x}px ${y}px`;
+    canvas.style.backgroundSize = `${20 * k}px ${20 * k}px`;
+  }
+
+  const issuesFor = (id) => (S.showIssues ? S.issues.filter((i) => i.nodeId === id) : []);
+
+  function nodeBody(n) {
+    const missing = (what) => h('span', { className: 'muted' }, `no ${what}`);
+    switch (n.type) {
+      case 'start': return ['Answer the call', h('span', { className: 'port out', 'data-handle': NEXT })];
+      case 'play': return [h('span', { className: 'port in', 'data-port': 'in' }), h('span', { className: 'mono' }, n.sound || missing('sound')), h('span', { className: 'port out', 'data-handle': NEXT })];
+      case 'menu': return [
+        h('span', { className: 'port in', 'data-port': 'in' }),
+        h('div', { className: 'mono' }, n.prompt || missing('prompt')),
+        h('div', { className: 'muted small' }, `${n.timeoutMs / 1000}s timeout · ${n.maxTries} ${n.maxTries === 1 ? 'try' : 'tries'}`),
+        h('div', { className: 'menu-handles' }, [...n.digits, INVALID].map((d) =>
+          h('div', { className: `menu-handle ${d === INVALID ? 'invalid' : ''}` }, d === INVALID ? 'invalid' : d, h('span', { className: 'port out', 'data-handle': d })))),
+      ];
+      case 'hangup': return [h('span', { className: 'port in', 'data-port': 'in' }), h('span', { className: 'mono small' }, n.cause || 'NORMAL_CLEARING')];
+      case 'deflect': return [h('span', { className: 'port in', 'data-port': 'in' }), h('span', { className: 'mono small' }, n.target || missing('target'))];
+    }
+  }
+
+  function nodeEl(n) {
+    const issues = issuesFor(n.id);
+    const errors = issues.filter((i) => i.severity === 'error'), warns = issues.filter((i) => i.severity === 'warning');
+    const el = h('div', {
+      className: ['ivr-node', `t-${n.type}`, S.sel && S.sel.kind === 'node' && S.sel.id === n.id && 'selected', errors.length ? 'has-error' : warns.length ? 'has-warning' : ''].filter(Boolean).join(' '),
+      'data-id': n.id,
+      title: issues.map((i) => i.message).join('\n') || null,
+    },
+      h('div', { className: 'ivr-node-head' }, h('span', {}, TITLES[n.type]), n.type !== 'start' && h('span', { className: 'ivr-node-id' }, n.id)),
+      n.label && h('div', { className: 'ivr-node-label' }, n.label),
+      h('div', { className: 'ivr-node-body' }, nodeBody(n)),
+      errors.length > 0 && h('div', { className: 'ivr-node-issue' }, errors[0].message));
+    el.style.left = `${n.x}px`;
+    el.style.top = `${n.y}px`;
+    return el;
+  }
+
+  function renderNodes() {
+    world.querySelectorAll('.ivr-node').forEach((e) => e.remove());
+    for (const n of S.flow.nodes) world.append(nodeEl(n));
+  }
+  function renderAll() { renderNodes(); drawEdges(); }
+  function refreshNodeIssues() { if (S.flow && !$('editor').hidden) { renderNodes(); drawEdges(); } }
+
+  // ---------- canvas: edges ----------
+  function portPos(el) {
+    const r = el.getBoundingClientRect(), w = world.getBoundingClientRect(), k = S.view.k;
+    return { x: (r.left + r.width / 2 - w.left) / k, y: (r.top + r.height / 2 - w.top) / k };
+  }
+  function bezier(a, b, loop) {
+    if (loop) { // an output wired back to its own node: swing out to the right and around
+      const dx = 110;
+      return { d: `M${a.x},${a.y} C${a.x + dx},${a.y + 50} ${b.x + dx},${b.y - 50} ${b.x},${b.y}`, mid: { x: Math.max(a.x, b.x) + dx * 0.8, y: a.y - 14 } };
+    }
+    const d = Math.min(200, Math.max(40, Math.abs(b.y - a.y) * 0.5));
+    const mid = { x: (a.x + 3 * a.x + 3 * b.x + b.x) / 8, y: (a.y + 3 * (a.y + d) + 3 * (b.y - d) + b.y) / 8 };
+    return { d: `M${a.x},${a.y} C${a.x},${a.y + d} ${b.x},${b.y - d} ${b.x},${b.y}`, mid };
+  }
+  const edgeKey = (e) => `${e.from}|${e.fromHandle}`;
+  const svgEl = (tag, attrs, text) => {
+    const el = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+
+  function drawEdges() {
+    if (!S.flow || $('canvas').hidden) return;
+    svg.replaceChildren();
+    for (const e of S.flow.edges) {
+      const from = world.querySelector(`.ivr-node[data-id="${e.from}"] [data-handle="${CSS.escape(e.fromHandle)}"]`);
+      const to = world.querySelector(`.ivr-node[data-id="${e.to}"] [data-port="in"]`);
+      if (!from || !to) continue;
+      const { d, mid } = bezier(portPos(from), portPos(to), e.from === e.to);
+      const sel = S.sel && S.sel.kind === 'edge' && S.sel.key === edgeKey(e);
+      svg.append(svgEl('path', { d, class: `edge-path${e.fromHandle === INVALID ? ' invalid' : ''}${sel ? ' sel' : ''}` }));
+      const hit = svgEl('path', { d, class: 'edge-hit' });
+      hit.addEventListener('mousedown', (ev) => { ev.stopPropagation(); select({ kind: 'edge', key: edgeKey(e) }); });
+      svg.append(hit);
+      if (e.fromHandle !== NEXT) svg.append(svgEl('text', { x: mid.x, y: mid.y, class: 'edge-label' }, e.fromHandle));
+    }
+  }
+
+  // ---------- canvas: interaction ----------
+  function select(sel) {
+    S.sel = sel;
+    world.querySelectorAll('.ivr-node').forEach((el) => el.classList.toggle('selected', !!sel && sel.kind === 'node' && sel.id === el.dataset.id));
+    drawEdges();
+    renderInspector();
+  }
+
+  const toWorld = (e) => {
+    const w = world.getBoundingClientRect();
+    return { x: (e.clientX - w.left) / S.view.k, y: (e.clientY - w.top) / S.view.k };
+  };
+
+  function track(onMove, onUp) {
+    const move = (e) => onMove(e);
+    const up = (e) => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); onUp(e); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !S.flow) return;
+    const port = e.target.closest('.port.out');
+    if (port) { startConnect(e, port); return; }
+    const nodeElem = e.target.closest('.ivr-node');
+    if (nodeElem) { startDrag(e, nodeElem); return; }
+    if (e.target.closest('.zoom')) return;
+    // background: pan
+    if (S.sel) select(null);
+    const start = { x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y };
+    canvas.classList.add('panning');
+    track((ev) => { S.view.x = start.vx + ev.clientX - start.x; S.view.y = start.vy + ev.clientY - start.y; applyView(); },
+      () => canvas.classList.remove('panning'));
+  });
+
+  function startDrag(e, el) {
+    e.preventDefault();
+    const n = nodeOf(S.flow, el.dataset.id);
+    if (!S.sel || S.sel.kind !== 'node' || S.sel.id !== n.id) select({ kind: 'node', id: n.id });
+    const start = { x: e.clientX, y: e.clientY, nx: n.x, ny: n.y };
+    let moved = false;
+    track((ev) => {
+      const dx = (ev.clientX - start.x) / S.view.k, dy = (ev.clientY - start.y) / S.view.k;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      moved = true;
+      n.x = Math.round((start.nx + dx) / 10) * 10;
+      n.y = Math.round((start.ny + dy) / 10) * 10;
+      el.style.left = `${n.x}px`; el.style.top = `${n.y}px`;
+      drawEdges();
+    }, () => { if (moved) touch(); });
+  }
+
+  function startConnect(e, port) {
+    e.preventDefault(); e.stopPropagation();
+    const fromEl = port.closest('.ivr-node');
+    const from = fromEl.dataset.id, handle = port.dataset.handle;
+    const a = portPos(port);
+    const tmp = svgEl('path', { class: 'edge-path sel', d: '' });
+    svg.append(tmp);
+    track((ev) => { tmp.setAttribute('d', bezier(a, toWorld(ev)).d); }, (ev) => {
+      tmp.remove();
+      const target = document.elementFromPoint(ev.clientX, ev.clientY);
+      const toEl = target && target.closest('.ivr-node');
+      if (!toEl) return;
+      const to = nodeOf(S.flow, toEl.dataset.id);
+      if (!to || to.type === 'start') return;
+      // each output has at most one connection: a new one replaces the old
+      S.flow.edges = S.flow.edges.filter((x) => !(x.from === from && x.fromHandle === handle));
+      S.flow.edges.push({ from, fromHandle: handle, to: to.id });
+      touch();
+      drawEdges();
+    });
+  }
+
+  canvas.addEventListener('wheel', (e) => {
+    if (!S.flow) return;
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  function zoomAt(cx, cy, factor) {
+    const v = S.view, k = Math.min(2, Math.max(0.2, v.k * factor)), f = k / v.k;
+    v.x = cx - (cx - v.x) * f; v.y = cy - (cy - v.y) * f; v.k = k;
+    applyView();
+  }
+  $('zIn').addEventListener('click', () => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.2));
+  $('zOut').addEventListener('click', () => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / 1.2));
+  $('zFit').addEventListener('click', fitView);
+
+  function fitView() {
+    if (!S.flow) return;
+    if ($('canvas').hidden) { S.view = { x: 60, y: 40, k: 1 }; applyView(); return; }
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const n of S.flow.nodes) {
+      const el = world.querySelector(`.ivr-node[data-id="${n.id}"]`);
+      const w = el ? el.offsetWidth : 200, hh = el ? el.offsetHeight : 80;
+      x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + w); y2 = Math.max(y2, n.y + hh);
+    }
+    const cw = canvas.clientWidth || 800, ch = canvas.clientHeight || 600, pad = 40;
+    const k = Math.min(1, (cw - 2 * pad) / (x2 - x1 || 1), (ch - 2 * pad) / (y2 - y1 || 1));
+    S.view = { k, x: (cw - (x2 - x1) * k) / 2 - x1 * k, y: Math.max(pad, (ch - (y2 - y1) * k) / 2) - y1 * k };
+    applyView();
+    drawEdges();
+  }
+  window.addEventListener('resize', () => drawEdges());
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(false); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); openFolder(); return; }
+    const t = e.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && S.flow && S.sel && S.tab === 'flow') {
+      e.preventDefault();
+      if (S.sel.kind === 'node') deleteNode(S.sel.id); else deleteEdge(S.sel.key);
+    }
+  });
+
+  // ---------- editing ----------
+  function nextNodeId() {
+    const used = new Set(S.flow.nodes.map((n) => n.id));
+    let i = 1;
+    while (used.has(`n${i}`)) i++;
+    return `n${i}`;
+  }
+
+  function addNode(type) {
+    const k = S.view.k, jitter = (S.flow.nodes.length % 5) * 20;
+    const x = Math.round(((canvas.clientWidth / 2 - S.view.x) / k - 90 + jitter) / 10) * 10;
+    const y = Math.round(((canvas.clientHeight / 3 - S.view.y) / k + jitter) / 10) * 10;
+    const n = newNode(nextNodeId(), type, x, y);
+    S.flow.nodes.push(n);
+    setTab('flow');
+    touch();
+    select({ kind: 'node', id: n.id });
+  }
+
+  function deleteNode(id) {
+    if (id === START_ID) return;
+    S.flow.nodes = S.flow.nodes.filter((n) => n.id !== id);
+    S.flow.edges = S.flow.edges.filter((e) => e.from !== id && e.to !== id);
+    S.sel = null;
+    touch();
+    renderAll();
+    renderInspector();
+  }
+  function deleteEdge(key) {
+    S.flow.edges = S.flow.edges.filter((e) => edgeKey(e) !== key);
+    S.sel = null;
+    touch();
+    drawEdges();
+    renderInspector();
+  }
+
+  function patchNode(n, patch) {
+    Object.assign(n, patch);
+    if (patch.digits) {
+      const valid = new Set(outputHandles(n));
+      S.flow.edges = S.flow.edges.filter((e) => e.from !== n.id || valid.has(e.fromHandle));
+    }
+    touch();
+    renderNodes();
+    drawEdges();
+    refreshSoundNames();
+  }
+
+  // ---------- inspector ----------
+  function refreshSoundNames() {
+    if (!S.flow) return;
+    const names = new Set();
+    for (const n of S.flow.nodes) for (const s of [n.sound, n.prompt, n.invalidSound]) if (s) names.add(s);
+    $('soundNames').replaceChildren(...[...names].sort().map((s) => h('option', { value: s })));
+  }
+
+  function soundField(label, value, optional, onChange) {
+    const input = h('input', { className: 'mono', value: value || '', placeholder: optional ? '(none) e.g. invalid.wav' : 'e.g. greeting.wav', list: 'soundNames', autocomplete: 'off' });
+    input.addEventListener('input', () => onChange(input.value.trim() || null));
+    const pick = h('input', { type: 'file', accept: '.wav,audio/wav,audio/*', hidden: true });
+    const state = h('span', { className: 'soundstate' });
+    const refreshState = () => {
+      const v = input.value.trim();
+      state.className = `soundstate ${v ? (S.sounds.has(v) ? 'ok' : 'no') : ''}`;
+      state.textContent = v ? (S.sounds.has(v) ? '✓ audio attached' : 'name only: no audio attached') : '';
+    };
+    const attach = async (f) => { const n = await attachSound(f); if (n) { input.value = n; onChange(n); } refreshState(); };
+    input.addEventListener('input', refreshState);
+    refreshState();
+    pick.addEventListener('change', () => { const f = pick.files[0]; pick.value = ''; if (f) attach(f); });
+    const wrap = h('div', { className: 'field soundfield' },
+      h('label', {}, label,
+        h('div', { className: 'row' }, input,
+          h('button', { type: 'button', className: 'icon', title: 'Choose a .wav: it is bundled into sounds/ on Save (nothing is uploaded)', onclick: () => pick.click() }, 'Browse…')),
+        state),
+      pick);
+    wrap.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); wrap.classList.add('over'); } });
+    wrap.addEventListener('dragleave', () => wrap.classList.remove('over'));
+    wrap.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      wrap.classList.remove('over');
+      dragDepth = 0; $('dropveil').hidden = true;
+      const f = e.dataTransfer.files[0];
+      if (f) attach(f);
+    });
+    return wrap;
+  }
+
+  function renderInspector() {
+    const box = $('right');
+    box.replaceChildren();
+    const sel = S.sel;
+    if (!S.flow || !sel) { box.hidden = true; return; }
+    box.hidden = false;
+    if (sel.kind === 'edge') {
+      const e = S.flow.edges.find((x) => edgeKey(x) === sel.key);
+      if (!e) { box.hidden = true; return; }
+      box.append(h('div', { className: 'inspector' }, h('h3', {}, 'Connection'),
+        h('p', { className: 'muted' }, `${e.from} (${e.fromHandle}) → ${e.to}`),
+        h('p', { className: 'muted small' }, 'Drag from the same output to another step to reroute it.'),
+        h('button', { type: 'button', className: 'danger', onclick: () => deleteEdge(sel.key) }, 'Delete connection')));
+      return;
+    }
+    const n = nodeOf(S.flow, sel.id);
+    if (!n) { box.hidden = true; return; }
+    refreshSoundNames();
+    const parts = [h('h3', {}, TITLES[n.type].replace(' (REFER)', ''), n.type !== 'start' && h('span', { className: 'muted mono' }, ` ${n.id}`))];
+    for (const i of issuesFor(n.id)) parts.push(h('div', { className: `alert ${i.severity === 'error' ? 'error' : 'warn'} small` }, i.message));
+    if (n.type === 'start') parts.push(h('p', { className: 'muted' }, 'The call is answered here. Connect it to the first step.'));
+    if (n.type !== 'start')
+      parts.push(h('label', {}, 'Label', h('input', { value: n.label || '', placeholder: 'Optional note', oninput: (e) => patchNode(n, { label: e.target.value }) })));
+    if (n.type === 'play') parts.push(soundField('Sound', n.sound, false, (v) => patchNode(n, { sound: v })));
+    if (n.type === 'menu') {
+      parts.push(soundField('Prompt', n.prompt, false, (v) => patchNode(n, { prompt: v })));
+      const keypad = h('div', { className: 'keypad' }, ALL_DIGITS.map((d) =>
+        h('button', {
+          type: 'button', className: n.digits.includes(d) ? 'on' : '',
+          onclick: () => {
+            const set = new Set(n.digits);
+            set.has(d) ? set.delete(d) : set.add(d);
+            patchNode(n, { digits: ALL_DIGITS.filter((x) => set.has(x)) });
+            renderInspector();
+          },
+        }, d)));
+      parts.push(h('div', { className: 'field' }, h('span', {}, 'Options'), keypad,
+        h('span', { className: 'muted small' }, 'Each option gets an output on the node. Removing one removes its connection.')));
+      parts.push(h('div', { className: 'row' },
+        h('label', {}, 'Timeout (s)', h('input', { type: 'number', min: 1, max: 60, value: n.timeoutMs / 1000, oninput: (e) => patchNode(n, { timeoutMs: Math.round(Number(e.target.value) * 1000) }) })),
+        h('label', {}, 'Tries', h('input', { type: 'number', min: 1, max: 10, value: n.maxTries, oninput: (e) => patchNode(n, { maxTries: Math.round(Number(e.target.value)) }) }))));
+      parts.push(soundField('Invalid-input sound', n.invalidSound, true, (v) => patchNode(n, { invalidSound: v })));
+      parts.push(h('p', { className: 'muted small' }, 'The prompt is replayed until the caller presses a valid key or runs out of tries. After the last try, the call follows the invalid output. Connect it back to this menu, to a hangup, or anywhere else.'));
+    }
+    if (n.type === 'hangup') {
+      const causes = HANGUP_CAUSES.includes(n.cause || 'NORMAL_CLEARING') ? HANGUP_CAUSES : [n.cause, ...HANGUP_CAUSES];
+      parts.push(h('label', {}, 'Hangup cause', h('select', { onchange: (e) => patchNode(n, { cause: e.target.value }) },
+        causes.map((c) => h('option', { value: c, selected: c === (n.cause || 'NORMAL_CLEARING') }, c)))));
+    }
+    if (n.type === 'deflect')
+      parts.push(h('label', {}, 'SIP target', h('input', { className: 'mono', value: n.target || '', placeholder: 'sip:sales@pbx.example.com', oninput: (e) => patchNode(n, { target: e.target.value.trim() }) }),
+        h('span', { className: 'muted small' }, "Sends a SIP REFER so the caller's leg is transferred to this URI.")));
+    if (n.type !== 'start') parts.push(h('button', { type: 'button', className: 'danger', onclick: () => deleteNode(n.id) }, 'Delete node'));
+    box.append(h('div', { className: 'inspector' }, parts));
+  }
+
+  // expose for self-tests
+  window.__ivr = { S, renderAll, loadText, writeXml: () => writeXml(S.flow, S.settings) };
+  show('welcome');
+  updateChrome();
+})();
+</script>
+</body>
+</html>
